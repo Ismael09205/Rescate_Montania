@@ -1,6 +1,14 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_dimens.dart';
+import '../../../../core/theme/app_motion.dart';
+import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/widgets/primary_button.dart';
+import '../../domain/fall_constants.dart';
 import '../bloc/fall_bloc.dart';
 
 /// Cubre la pantalla del andinista durante la cuenta regresiva y la alerta.
@@ -10,88 +18,130 @@ class FallCountdownOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<FallBloc, FallState>(
-      builder: (context, state) => switch (state.phase) {
-        FallPhase.monitoring => const SizedBox.shrink(),
-        FallPhase.countdown => _Countdown(state: state),
-        FallPhase.sendingAlert => const _Panel(
-          color: Color(0xFFB71C1C),
-          title: 'Enviando alerta al rescatista…',
-          message:
-              'Si no hay conexión, se sigue intentando. La alerta se marca '
-              'como enviada solo cuando el servidor la confirma.',
-          showProgress: true,
-        ),
-        FallPhase.alertSent => _Panel(
-          color: const Color(0xFFB71C1C),
-          title: 'Alerta enviada al rescatista',
-          message: 'El rescatista recibió el aviso de posible caída.',
-          actionLabel: 'Volver al monitoreo',
-          onAction: () =>
-              context.read<FallBloc>().add(const FallBackToMonitoringPressed()),
-        ),
-      },
+      buildWhen: (previous, current) =>
+          previous.phase != current.phase ||
+          previous.remaining != current.remaining,
+      builder: (context, state) => AnimatedSwitcher(
+        duration: AppMotion.of(context, AppMotion.normal),
+        switchInCurve: AppMotion.curve,
+        switchOutCurve: AppMotion.curve,
+        transitionBuilder: AppMotion.fadeScale,
+        child: switch (state.phase) {
+          FallPhase.monitoring => const SizedBox.shrink(),
+          FallPhase.countdown => _Countdown(remaining: state.remaining),
+          FallPhase.sendingAlert => const _AlertPanel(
+            icon: Icons.cell_tower,
+            title: 'Enviando alerta al rescatista…',
+            message:
+                'Si no hay conexión, se sigue intentando. Se marca como '
+                'enviada solo cuando el servidor la confirma.',
+            showProgress: true,
+          ),
+          FallPhase.alertSent => _AlertPanel(
+            icon: Icons.check_circle_outline,
+            title: 'Alerta enviada al rescatista',
+            message: 'El rescatista recibió el aviso de posible caída.',
+            actionLabel: 'Volver al monitoreo',
+            onAction: () => context.read<FallBloc>().add(
+              const FallBackToMonitoringPressed(),
+            ),
+          ),
+        },
+      ),
     );
   }
 }
 
 class _Countdown extends StatelessWidget {
-  const _Countdown({required this.state});
+  const _Countdown({required this.remaining});
 
-  final FallState state;
+  final Duration remaining;
 
   @override
   Widget build(BuildContext context) {
-    final seconds = (state.remaining.inMilliseconds / 1000).ceil();
-    final textTheme = Theme.of(context).textTheme;
+    // El número y los segmentos salen del tiempo restante del BLoC.
+    final seconds = (remaining.inMilliseconds / 1000).ceil();
+    final totalSegments = fallCountdownDuration.inSeconds;
     return Material(
-      color: const Color(0xFFB71C1C),
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Posible caída',
-                textAlign: TextAlign.center,
-                style: textTheme.headlineMedium?.copyWith(color: Colors.white),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Si no respondes, se avisará al rescatista en',
-                textAlign: TextAlign.center,
-                style: textTheme.titleMedium?.copyWith(color: Colors.white),
-              ),
-              Text(
-                '$seconds',
-                textAlign: TextAlign.center,
-                style: textTheme.displayLarge?.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 96,
+      color: AppColors.warningSurface,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: const Alignment(0, -0.2),
+            radius: 0.8,
+            colors: [
+              AppColors.warning.withValues(alpha: 0.22),
+              AppColors.warningSurface.withValues(alpha: 0),
+            ],
+          ),
+        ),
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpace.screen),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: AppSpace.xl),
+                const Text(
+                  'Posible caída',
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.title,
                 ),
-              ),
-              const SizedBox(height: 16),
-              // Botón grande, usable con guantes.
-              Expanded(
-                child: FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: const Color(0xFFB71C1C),
-                    textStyle: const TextStyle(
-                      fontSize: 40,
-                      fontWeight: FontWeight.bold,
+                Expanded(
+                  child: Center(
+                    child: SizedBox.square(
+                      dimension: AppSize.countdownRing,
+                      child: RepaintBoundary(
+                        child: CustomPaint(
+                          painter: _SegmentRingPainter(
+                            lit: seconds.clamp(0, totalSegments),
+                            total: totalSegments,
+                          ),
+                          child: Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                FittedBox(
+                                  child: Text(
+                                    '$seconds',
+                                    style: AppTextStyles.countdown.copyWith(
+                                      color: AppColors.warning,
+                                    ),
+                                  ),
+                                ),
+                                const Text(
+                                  'segundos',
+                                  style: AppTextStyles.label,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(24),
-                    ),
+                  ),
+                ),
+                Text(
+                  'Si no respondes, se avisará al rescatista.',
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.body.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: AppSpace.l),
+                // El único botón de la pantalla: grande, usable con guantes.
+                PrimaryButton(
+                  label: 'Estoy bien',
+                  height: AppSize.imOkHeight,
+                  textStyle: AppTextStyles.title.copyWith(
+                    color: AppColors.onAccent,
                   ),
                   onPressed: () =>
                       context.read<FallBloc>().add(const FallImOkPressed()),
-                  child: const Text('Estoy bien'),
                 ),
-              ),
-            ],
+                const SizedBox(height: AppSpace.m),
+              ],
+            ),
           ),
         ),
       ),
@@ -99,9 +149,60 @@ class _Countdown extends StatelessWidget {
   }
 }
 
-class _Panel extends StatelessWidget {
-  const _Panel({
-    required this.color,
+/// Anillo de segmentos: se apaga uno por segundo.
+class _SegmentRingPainter extends CustomPainter {
+  const _SegmentRingPainter({required this.lit, required this.total});
+
+  final int lit;
+  final int total;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final radius = size.shortestSide / 2 - 14;
+    const gap = 0.07;
+    final sweep = 2 * math.pi / total;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    for (var i = 0; i < total; i++) {
+      final on = i < lit;
+      final paint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 22
+        ..strokeCap = StrokeCap.butt
+        ..color = on
+            ? AppColors.warning
+            : AppColors.warning.withValues(alpha: 0.12);
+      if (on) {
+        canvas.drawArc(
+          rect,
+          -math.pi / 2 + i * sweep + gap / 2,
+          sweep - gap,
+          false,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 28
+            ..color = AppColors.warning.withValues(alpha: 0.18)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+        );
+      }
+      canvas.drawArc(
+        rect,
+        -math.pi / 2 + i * sweep + gap / 2,
+        sweep - gap,
+        false,
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SegmentRingPainter old) =>
+      old.lit != lit || old.total != total;
+}
+
+class _AlertPanel extends StatelessWidget {
+  const _AlertPanel({
+    required this.icon,
     required this.title,
     required this.message,
     this.showProgress = false,
@@ -109,7 +210,7 @@ class _Panel extends StatelessWidget {
     this.onAction,
   });
 
-  final Color color;
+  final IconData icon;
   final String title;
   final String message;
   final bool showProgress;
@@ -118,43 +219,51 @@ class _Panel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
     return Material(
-      color: color,
+      color: AppColors.dangerSurface,
       child: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(AppSpace.screen),
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (showProgress)
-                const Center(
-                  child: CircularProgressIndicator(color: Colors.white),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (showProgress)
+                      const SizedBox.square(
+                        dimension: AppSize.roleIcon,
+                        child: CircularProgressIndicator(
+                          color: AppColors.danger,
+                        ),
+                      )
+                    else
+                      Icon(
+                        icon,
+                        color: AppColors.danger,
+                        size: AppSize.panelIcon,
+                      ),
+                    const SizedBox(height: AppSpace.l),
+                    Text(
+                      title,
+                      textAlign: TextAlign.center,
+                      style: AppTextStyles.title,
+                    ),
+                    const SizedBox(height: AppSpace.s),
+                    Text(
+                      message,
+                      textAlign: TextAlign.center,
+                      style: AppTextStyles.body.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
                 ),
-              const SizedBox(height: 24),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: textTheme.headlineMedium?.copyWith(color: Colors.white),
               ),
-              const SizedBox(height: 12),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: textTheme.titleMedium?.copyWith(color: Colors.white),
-              ),
-              if (actionLabel != null) ...[
-                const SizedBox(height: 32),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: color,
-                  ),
-                  onPressed: onAction,
-                  child: Text(actionLabel!),
-                ),
-              ],
+              if (actionLabel != null)
+                PrimaryButton(label: actionLabel!, onPressed: onAction),
+              const SizedBox(height: AppSpace.m),
             ],
           ),
         ),

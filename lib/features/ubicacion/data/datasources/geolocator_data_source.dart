@@ -5,12 +5,12 @@ import '../../domain/entities/location_access.dart';
 
 /// GPS del teléfono con `geolocator`.
 class GeolocatorDataSource {
-  Future<LocationAccess> requestAccess() async {
+  Future<LocationAccess> requestAccess({required bool ask}) async {
     if (!await Geolocator.isLocationServiceEnabled()) {
       return LocationAccess.serviceDisabled;
     }
     var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
+    if (ask && permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
     }
     return switch (permission) {
@@ -26,7 +26,8 @@ class GeolocatorDataSource {
     final settings = AndroidSettings(
       accuracy: LocationAccuracy.high,
       distanceFilter: 0,
-      intervalDuration: const Duration(seconds: 5),
+      // Lectura fresca cada segundo: la posición guardada nunca tiene más de 1 s.
+      intervalDuration: const Duration(seconds: 1),
     );
     return Geolocator.getPositionStream(locationSettings: settings)
         .handleError((Object error) {

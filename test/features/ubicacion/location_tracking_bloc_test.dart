@@ -21,9 +21,13 @@ class _FakeGps implements GpsRepository {
 
   final LocationAccess access;
   final positions = StreamController<GeoPosition>.broadcast();
+  final asks = <bool>[];
 
   @override
-  Future<LocationAccess> requestAccess() async => access;
+  Future<LocationAccess> requestAccess({required bool ask}) async {
+    asks.add(ask);
+    return access;
+  }
 
   @override
   Stream<GeoPosition> watchPositions() => positions.stream;
@@ -88,6 +92,22 @@ void main() {
     await bloc.close();
   });
 
+  test(
+    'al volver a la app solo comprueba: no pide el permiso dos veces',
+    () async {
+      final gps = _FakeGps(LocationAccess.denied);
+      final bloc = _bloc(gps, _FakePositions(), StreamController<void>())
+        ..add(const TrackingStarted())
+        ..add(const TrackingStarted(askPermission: false));
+      await _settle();
+      bloc.add(const TrackingStarted(askPermission: false));
+      await _settle();
+      expect(gps.asks.where((ask) => ask), hasLength(1));
+      expect(bloc.state.status, TrackingStatus.denied);
+      await bloc.close();
+    },
+  );
+
   test('cada ciclo guarda la posición nueva una sola vez', () async {
     final gps = _FakeGps(LocationAccess.granted);
     final positions = _FakePositions();
@@ -106,6 +126,7 @@ void main() {
     ticks.add(null);
     await _settle();
     expect(positions.saved.single.climberId, 'climber-1');
+    expect(bloc.state.lastSaved?.latitude, -0.68);
 
     ticks.add(null); // sin posición nueva: solo reintenta pendientes
     await _settle();

@@ -9,7 +9,8 @@ class GpsRepositoryImpl implements GpsRepository {
   final GeolocatorDataSource _dataSource;
 
   @override
-  Future<LocationAccess> requestAccess() => _dataSource.requestAccess();
+  Future<LocationAccess> requestAccess({required bool ask}) =>
+      _dataSource.requestAccess(ask: ask);
 
   @override
   Stream<GeoPosition> watchPositions() => _dataSource.watchPositions();

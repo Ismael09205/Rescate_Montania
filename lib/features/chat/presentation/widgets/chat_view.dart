@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_dimens.dart';
+import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/time/time_format.dart';
-import '../../../../core/widgets/status_message.dart';
+import '../../../../core/widgets/contour_background.dart';
+import '../../../../core/widgets/state_message.dart';
 import '../../domain/chat_constants.dart';
 import '../../domain/entities/chat_message.dart';
 import '../bloc/chat_bloc.dart';
@@ -12,37 +16,56 @@ class ChatView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Expanded(
-          child: BlocBuilder<ChatBloc, ChatState>(
-            builder: (context, state) => switch (state) {
-              ChatLoading() => const Center(child: CircularProgressIndicator()),
-              ChatFailure() => Padding(
-                padding: const EdgeInsets.all(24),
-                child: Center(
-                  child: StatusMessage(
-                    icon: Icons.cloud_off,
-                    color: Theme.of(context).colorScheme.error,
-                    title: 'No se pudo cargar el chat',
-                    actionLabel: 'Reintentar',
-                    onAction: () =>
-                        context.read<ChatBloc>().add(const ChatOpened()),
+    return ContourBackground(
+      color: AppColors.contour.withValues(alpha: 0.04),
+      center: const Alignment(-0.4, 0.3),
+      child: Column(
+        children: [
+          Expanded(
+            child: BlocBuilder<ChatBloc, ChatState>(
+              builder: (context, state) => switch (state) {
+                ChatLoading() => const Center(
+                  child: CircularProgressIndicator(),
+                ),
+                ChatFailure() => Padding(
+                  padding: const EdgeInsets.all(AppSpace.l),
+                  child: Center(
+                    child: StateMessage(
+                      icon: Icons.cloud_off,
+                      color: AppColors.danger,
+                      title: 'No se pudo cargar el chat',
+                      message: 'Revisa la conexión del teléfono.',
+                      actions: [
+                        StateAction(
+                          'Reintentar',
+                          () =>
+                              context.read<ChatBloc>().add(const ChatOpened()),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              ChatLoaded(:final messages) when messages.isEmpty => const Center(
-                child: Text('Aún no hay mensajes'),
-              ),
-              ChatLoaded(:final messages) => _MessageList(
-                messages: messages,
-                myRole: context.read<ChatBloc>().myRole,
-              ),
-            },
+                ChatLoaded(:final messages) when messages.isEmpty =>
+                  const Padding(
+                    padding: EdgeInsets.all(AppSpace.l),
+                    child: Center(
+                      child: StateMessage(
+                        icon: Icons.chat_bubble_outline,
+                        title: 'Aún no hay mensajes',
+                        message: 'Escribe el primero abajo.',
+                      ),
+                    ),
+                  ),
+                ChatLoaded(:final messages) => _MessageList(
+                  messages: messages,
+                  myRole: context.read<ChatBloc>().myRole,
+                ),
+              },
+            ),
           ),
-        ),
-        const _Composer(),
-      ],
+          const _Composer(),
+        ],
+      ),
     );
   }
 }
@@ -58,111 +81,200 @@ class _MessageList extends StatelessWidget {
     // Lista invertida: el mensaje más nuevo queda abajo, junto al campo de texto.
     return ListView.builder(
       reverse: true,
-      padding: const EdgeInsets.all(8),
+      padding: const EdgeInsets.all(AppSpace.screen),
       itemCount: messages.length,
       itemBuilder: (context, index) {
         final message = messages[messages.length - 1 - index];
         return message.senderRole == SenderRole.system
-            ? _SystemBubble(message: message)
-            : _PersonBubble(
-                message: message,
-                isMine: message.senderRole == myRole,
-              );
+            ? _SystemMessage(message: message)
+            : _Bubble(message: message, isMine: message.senderRole == myRole);
       },
     );
   }
 }
 
-String _statusText(DeliveryStatus status) => switch (status) {
-  DeliveryStatus.pending => 'Pendiente',
-  DeliveryStatus.sent => 'Enviado',
-  DeliveryStatus.failed => 'No enviado, se reintentará',
+IconData _roleIcon(SenderRole role) => switch (role) {
+  SenderRole.climber => Icons.hiking,
+  SenderRole.rescuer => Icons.health_and_safety_outlined,
+  SenderRole.system => Icons.info_outline,
 };
 
-class _PersonBubble extends StatelessWidget {
-  const _PersonBubble({required this.message, required this.isMine});
+class _DeliveryInfo extends StatelessWidget {
+  const _DeliveryInfo({required this.status});
+
+  final DeliveryStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final (icon, text, color) = switch (status) {
+      DeliveryStatus.pending => (
+        Icons.schedule,
+        'Pendiente',
+        AppColors.textSecondary,
+      ),
+      DeliveryStatus.sent => (Icons.done, 'Enviado', AppColors.textSecondary),
+      DeliveryStatus.failed => (
+        Icons.error_outline,
+        'No enviado, se reintentará',
+        AppColors.danger,
+      ),
+    };
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: AppSpace.m - 2, color: color),
+        const SizedBox(width: AppSpace.xs),
+        Flexible(
+          child: Text(text, style: AppTextStyles.label.copyWith(color: color)),
+        ),
+      ],
+    );
+  }
+}
+
+class _Bubble extends StatelessWidget {
+  const _Bubble({required this.message, required this.isMine});
 
   final ChatMessage message;
   final bool isMine;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final author = message.senderRole == SenderRole.climber
-        ? 'Andinista'
-        : 'Rescatista';
     final time = TimeFormat.ecuadorTime(message.sentAt);
-    final failed = message.status == DeliveryStatus.failed;
-    return Align(
-      alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.sizeOf(context).width * 0.8,
-        ),
-        margin: const EdgeInsets.symmetric(vertical: 4),
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: isMine
-              ? colors.primaryContainer
-              : colors.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(author, style: Theme.of(context).textTheme.labelMedium),
-            Text(message.body, style: Theme.of(context).textTheme.bodyLarge),
-            const SizedBox(height: 2),
-            Text(
-              isMine ? '$time · ${_statusText(message.status)}' : time,
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: failed ? colors.error : null),
-            ),
-          ],
-        ),
+    final radius = BorderRadius.only(
+      topLeft: const Radius.circular(AppRadius.control),
+      topRight: const Radius.circular(AppRadius.control),
+      bottomLeft: Radius.circular(isMine ? AppRadius.control : AppSpace.xs),
+      bottomRight: Radius.circular(isMine ? AppSpace.xs : AppRadius.control),
+    );
+    final bubble = Container(
+      constraints: BoxConstraints(
+        maxWidth: MediaQuery.sizeOf(context).width * 0.72,
+      ),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpace.m - 2,
+        AppSpace.s + 2,
+        AppSpace.m - 2,
+        AppSpace.s,
+      ),
+      decoration: BoxDecoration(
+        color: isMine ? AppColors.forest : AppColors.surfaceHigh,
+        borderRadius: radius,
+        border: isMine
+            ? Border.all(color: AppColors.accent.withValues(alpha: 0.25))
+            : null,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(message.body, style: AppTextStyles.body),
+          const SizedBox(height: AppSpace.xs),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(time, style: AppTextStyles.label),
+              if (isMine) ...[
+                const SizedBox(width: AppSpace.s),
+                Flexible(child: _DeliveryInfo(status: message.status)),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+    final avatar = Container(
+      width: AppSize.iconLarge,
+      height: AppSize.iconLarge,
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        shape: BoxShape.circle,
+      ),
+      child: Icon(
+        _roleIcon(message.senderRole),
+        size: AppSize.iconSmall,
+        color: isMine ? AppColors.accent : AppColors.textSecondary,
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
+      child: Row(
+        mainAxisAlignment: isMine
+            ? MainAxisAlignment.end
+            : MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: isMine
+            ? [
+                Flexible(child: bubble),
+                const SizedBox(width: AppSpace.s),
+                avatar,
+              ]
+            : [
+                avatar,
+                const SizedBox(width: AppSpace.s),
+                Flexible(child: bubble),
+              ],
       ),
     );
   }
 }
 
-/// Los mensajes del sistema se distinguen de los escritos por las personas.
-class _SystemBubble extends StatelessWidget {
-  const _SystemBubble({required this.message});
+/// Los mensajes del sistema no son burbujas: tarjeta ancha, centrada, con ícono
+/// y franja lateral. Rojo para la alerta, verde para "está bien".
+class _SystemMessage extends StatelessWidget {
+  const _SystemMessage({required this.message});
 
   final ChatMessage message;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final status = message.status == DeliveryStatus.sent
-        ? ''
-        : ' · ${_statusText(message.status)}';
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: Colors.amber.shade100,
-        border: Border.all(color: Colors.amber.shade700),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.info_outline, color: Colors.amber.shade900),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
+    final isAlert = message.body.startsWith('Alerta');
+    final color = isAlert ? AppColors.danger : AppColors.accent;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpace.s),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppRadius.control),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: isAlert ? AppColors.dangerSurface : AppColors.surface,
+            border: Border(left: BorderSide(color: color, width: 4)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpace.m - 2),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Sistema', style: theme.textTheme.labelMedium),
-                Text(message.body, style: theme.textTheme.bodyLarge),
-                Text(
-                  '${TimeFormat.ecuadorTime(message.sentAt)}$status',
-                  style: theme.textTheme.bodySmall,
+                Icon(
+                  isAlert ? Icons.warning_amber : Icons.verified_outlined,
+                  color: color,
+                ),
+                const SizedBox(width: AppSpace.m - 4),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(message.body, style: AppTextStyles.body),
+                      const SizedBox(height: AppSpace.xs),
+                      Row(
+                        children: [
+                          Text(
+                            'Sistema, ${TimeFormat.ecuadorTime(message.sentAt)}',
+                            style: AppTextStyles.label,
+                          ),
+                          if (message.status != DeliveryStatus.sent) ...[
+                            const SizedBox(width: AppSpace.s),
+                            Flexible(
+                              child: _DeliveryInfo(status: message.status),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -195,38 +307,55 @@ class _ComposerState extends State<_Composer> {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _controller,
-                maxLength: maxMessageLength,
-                minLines: 1,
-                maxLines: 4,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
-                  hintText: 'Escribe un mensaje',
-                  border: OutlineInputBorder(),
-                  counterText: '',
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: AppColors.background,
+        border: Border(top: BorderSide(color: AppColors.surfaceHigh)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpace.s + 2),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _controller,
+                  maxLength: maxMessageLength,
+                  minLines: 1,
+                  maxLines: 4,
+                  style: AppTextStyles.body,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    hintText: 'Escribe un mensaje',
+                    counterText: '',
+                  ),
+                  onChanged: (value) {
+                    final canSend = value.trim().isNotEmpty;
+                    if (canSend != _canSend) {
+                      setState(() => _canSend = canSend);
+                    }
+                  },
                 ),
-                onChanged: (value) {
-                  final canSend = value.trim().isNotEmpty;
-                  if (canSend != _canSend) setState(() => _canSend = canSend);
-                },
               ),
-            ),
-            const SizedBox(width: 8),
-            IconButton.filled(
-              iconSize: 32,
-              tooltip: 'Enviar',
-              onPressed: _canSend ? _send : null,
-              icon: const Icon(Icons.send),
-            ),
-          ],
+              const SizedBox(width: AppSpace.s),
+              SizedBox.square(
+                dimension: AppSize.buttonHeight,
+                child: IconButton.filled(
+                  tooltip: 'Enviar',
+                  style: IconButton.styleFrom(
+                    backgroundColor: AppColors.accent,
+                    foregroundColor: AppColors.onAccent,
+                    disabledBackgroundColor: AppColors.surfaceHigh,
+                    disabledForegroundColor: AppColors.textSecondary,
+                  ),
+                  onPressed: _canSend ? _send : null,
+                  icon: const Icon(Icons.send),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

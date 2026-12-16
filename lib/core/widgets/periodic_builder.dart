@@ -8,7 +8,7 @@ class PeriodicBuilder extends StatefulWidget {
   const PeriodicBuilder({
     super.key,
     required this.builder,
-    this.interval = const Duration(seconds: 5),
+    this.interval = const Duration(seconds: 1),
   });
 
   final WidgetBuilder builder;

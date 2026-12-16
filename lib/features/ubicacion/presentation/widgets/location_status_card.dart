@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/time/clock.dart';
 import '../../../../core/time/time_format.dart';
+import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/periodic_builder.dart';
-import '../../../../core/widgets/status_message.dart';
+import '../../../../core/widgets/state_message.dart';
 import '../../domain/location_constants.dart';
 import '../bloc/location_tracking_bloc.dart';
 
-/// Estado de la ubicación en la pantalla del andinista.
+/// Estado de la ubicación en la pantalla del andinista. Si no se comparte la
+/// posición, lo dice con claridad.
 class LocationStatusCard extends StatefulWidget {
   const LocationStatusCard({super.key});
 
@@ -22,12 +26,13 @@ class _LocationStatusCardState extends State<LocationStatusCard> {
   @override
   void initState() {
     super.initState();
-    // Al volver de los ajustes se comprueba otra vez el permiso y el GPS.
+    // Al volver de los ajustes se comprueba otra vez el permiso y el GPS, sin
+    // volver a mostrar el cuadro del permiso.
     _lifecycle = AppLifecycleListener(
       onResume: () {
         final bloc = context.read<LocationTrackingBloc>();
         if (bloc.state.status != TrackingStatus.tracking) {
-          bloc.add(const TrackingStarted());
+          bloc.add(const TrackingStarted(askPermission: false));
         }
       },
     );
@@ -41,60 +46,77 @@ class _LocationStatusCardState extends State<LocationStatusCard> {
 
   @override
   Widget build(BuildContext context) {
-    final error = Theme.of(context).colorScheme.error;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: BlocBuilder<LocationTrackingBloc, LocationTrackingState>(
-          builder: (context, state) {
-            final bloc = context.read<LocationTrackingBloc>();
-            return switch (state.status) {
-              TrackingStatus.checking => const StatusMessage(
-                icon: Icons.location_searching,
-                title: 'Comprobando la ubicación…',
-              ),
-              TrackingStatus.tracking => _Tracking(state: state),
-              TrackingStatus.denied => StatusMessage(
-                icon: Icons.location_disabled,
-                color: error,
-                title: 'Permiso de ubicación negado',
-                message: _permissionReason,
-                actionLabel: 'Conceder permiso',
-                onAction: () => bloc.add(const TrackingStarted()),
-              ),
-              TrackingStatus.deniedForever => StatusMessage(
-                icon: Icons.location_disabled,
-                color: error,
-                title: 'Permiso de ubicación negado',
-                message:
-                    '$_permissionReason\n\nActívalo en los ajustes de la '
-                    'app, en Permisos > Ubicación.',
-                actionLabel: 'Abrir ajustes',
-                onAction: () => bloc.add(const TrackingSettingsRequested()),
-              ),
-              TrackingStatus.serviceDisabled => StatusMessage(
-                icon: Icons.gps_off,
-                color: error,
-                title: 'El GPS está apagado',
-                message:
-                    'Tu posición no se está compartiendo. Enciende la '
-                    'ubicación del teléfono para que el rescatista pueda '
-                    'verte en el mapa.',
-                actionLabel: 'Abrir ajustes de ubicación',
-                onAction: () => bloc.add(const TrackingSettingsRequested()),
-              ),
-              TrackingStatus.error => StatusMessage(
-                icon: Icons.error_outline,
-                color: error,
-                title: 'No se pudo obtener la ubicación',
-                message: 'Tu posición no se está compartiendo.',
-                actionLabel: 'Reintentar',
-                onAction: () => bloc.add(const TrackingStarted()),
-              ),
-            };
+    return BlocBuilder<LocationTrackingBloc, LocationTrackingState>(
+      builder: (context, state) {
+        final bloc = context.read<LocationTrackingBloc>();
+        final problem = switch (state.status) {
+          TrackingStatus.checking || TrackingStatus.tracking => false,
+          _ => true,
+        };
+        return AppCard(
+          color: problem ? AppColors.dangerSurface : AppColors.surface,
+          borderColor: problem ? AppColors.danger : null,
+          child: switch (state.status) {
+            TrackingStatus.checking => const StateMessage(
+              icon: Icons.location_searching,
+              title: 'Comprobando la ubicación…',
+            ),
+            TrackingStatus.tracking => _Tracking(state: state),
+            TrackingStatus.denied => StateMessage(
+              icon: Icons.location_disabled,
+              color: AppColors.danger,
+              title: 'Permiso de ubicación negado',
+              message: _permissionReason,
+              actions: [
+                StateAction(
+                  'Conceder permiso',
+                  () => bloc.add(const TrackingStarted()),
+                ),
+              ],
+            ),
+            TrackingStatus.deniedForever => StateMessage(
+              icon: Icons.location_disabled,
+              color: AppColors.danger,
+              title: 'Permiso de ubicación negado',
+              message:
+                  '$_permissionReason Actívalo en los ajustes de la app, en '
+                  'Permisos > Ubicación.',
+              actions: [
+                StateAction(
+                  'Abrir ajustes',
+                  () => bloc.add(const TrackingSettingsRequested()),
+                ),
+              ],
+            ),
+            TrackingStatus.serviceDisabled => StateMessage(
+              icon: Icons.gps_off,
+              color: AppColors.danger,
+              title: 'El GPS está apagado',
+              message:
+                  'Tu posición no se está compartiendo. Enciende la '
+                  'ubicación para que el rescatista pueda verte en el mapa.',
+              actions: [
+                StateAction(
+                  'Abrir ajustes',
+                  () => bloc.add(const TrackingSettingsRequested()),
+                ),
+              ],
+            ),
+            TrackingStatus.error => StateMessage(
+              icon: Icons.error_outline,
+              color: AppColors.danger,
+              title: 'No se pudo obtener la ubicación',
+              message: 'Tu posición no se está compartiendo.',
+              actions: [
+                StateAction(
+                  'Reintentar',
+                  () => bloc.add(const TrackingStarted()),
+                ),
+              ],
+            ),
           },
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -111,22 +133,27 @@ class _Tracking extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fix = state.lastFix;
+    final saved = state.lastSaved;
     final clock = context.read<Clock>();
-    return StatusMessage(
+    return StateMessage(
       icon: Icons.my_location,
-      color: Colors.green.shade700,
+      color: AppColors.accent,
       title:
           'Compartiendo tu posición cada '
           '${positionSaveInterval.inSeconds} segundos',
-      footer: fix == null
-          ? const Text('Esperando señal del GPS…')
-          : PeriodicBuilder(
+      // Se muestra la posición que ve el rescatista, no cada lectura del GPS.
+      footer: saved != null
+          ? PeriodicBuilder(
               builder: (_) => Text(
-                'Última lectura del GPS: '
-                '${TimeFormat.ecuadorTimeWithSeconds(fix.recordedAt)} '
-                '(${TimeFormat.age(fix.recordedAt, clock.nowUtc())})',
+                'Última posición guardada: '
+                '${TimeFormat.ecuadorTimeWithSeconds(saved.recordedAt)} '
+                '(${TimeFormat.age(saved.recordedAt, clock.nowUtc())})',
+                style: AppTextStyles.label,
               ),
+            )
+          : Text(
+              state.lastFix == null ? 'Esperando señal del GPS…' : 'GPS listo. La primera posición se guarda en unos segundos.',
+              style: AppTextStyles.label,
             ),
     );
   }

@@ -6,5 +6,7 @@ class RequestLocationAccess {
 
   final GpsRepository _gps;
 
-  Future<LocationAccess> call() => _gps.requestAccess();
+  /// Con [ask] en false solo comprueba, sin mostrar el cuadro del permiso.
+  Future<LocationAccess> call({bool ask = true}) =>
+      _gps.requestAccess(ask: ask);
 }

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../core/session/domain/app_user.dart';
+import '../core/theme/app_dimens.dart';
+import '../core/widgets/sliding_layer.dart';
 import '../features/caida/presentation/bloc/fall_bloc.dart';
 import '../features/caida/presentation/widgets/fall_countdown_overlay.dart';
 import '../features/caida/presentation/widgets/sensor_card.dart';
@@ -38,36 +40,54 @@ class ClimberScreen extends StatelessWidget {
               deps.createFallBloc()..add(const FallMonitoringStarted()),
         ),
       ],
-      child: DefaultTabController(
-        length: 2,
-        child: Stack(
-          children: [
-            BlocSelector<FallBloc, FallState, bool>(
-              selector: (state) => state.phase != FallPhase.countdown,
-              builder: (context, canExit) => RoleScaffold(
-                user: user,
-                canExit: canExit,
-                bottom: const TabBar(
-                  tabs: [
-                    Tab(text: 'Estado'),
-                    Tab(text: 'Chat'),
-                  ],
-                ),
-                body: TabBarView(
-                  children: [
-                    ListView(
-                      padding: const EdgeInsets.all(8),
-                      children: const [LocationStatusCard(), SensorCard()],
-                    ),
-                    const ChatView(),
-                  ],
-                ),
+      child: _ClimberView(user: user),
+    );
+  }
+}
+
+class _ClimberView extends StatefulWidget {
+  const _ClimberView({required this.user});
+
+  final AppUser user;
+
+  @override
+  State<_ClimberView> createState() => _ClimberViewState();
+}
+
+class _ClimberViewState extends State<_ClimberView> {
+  bool _chatOpen = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        BlocSelector<FallBloc, FallState, bool>(
+          selector: (state) => state.phase != FallPhase.countdown,
+          builder: (context, canExit) => RoleScaffold(
+            user: widget.user,
+            canExit: canExit,
+            chatOpen: _chatOpen,
+            onToggleChat: () => setState(() => _chatOpen = !_chatOpen),
+            // Las dos vistas siguen vivas: la onda y el chat no se reinician.
+            body: SlidingLayer(
+              open: _chatOpen,
+              base: ListView(
+                padding: const EdgeInsets.all(AppSpace.screen),
+                children: const [
+                  SensorCard(),
+                  SizedBox(height: AppSpace.betweenCards),
+                  SimulatorCard(),
+                  SizedBox(height: AppSpace.betweenCards),
+                  LocationStatusCard(),
+                ],
               ),
+              layer: const ChatView(),
             ),
-            const Positioned.fill(child: FallCountdownOverlay()),
-          ],
+          ),
         ),
-      ),
+        // La cuenta regresiva cubre todo, también el chat.
+        const Positioned.fill(child: FallCountdownOverlay()),
+      ],
     );
   }
 }

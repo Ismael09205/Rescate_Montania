@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../core/session/domain/app_role.dart';
 import '../core/session/presentation/session_cubit.dart';
 import '../core/session/presentation/session_state.dart';
+import '../core/theme/app_motion.dart';
 import '../core/theme/app_theme.dart';
 import '../core/time/clock.dart';
 import 'climber_screen.dart';
@@ -35,22 +36,38 @@ class App extends StatelessWidget {
         value: sessionCubit,
         child: MaterialApp(
           title: 'Rescate Montaña',
-          theme: AppTheme.light,
+          theme: AppTheme.dark,
           debugShowCheckedModeBanner: false,
           home: BlocBuilder<SessionCubit, SessionState>(
-            builder: (context, state) => switch (state) {
-              SessionLoading() => const Scaffold(
-                body: Center(child: CircularProgressIndicator()),
+            builder: (context, state) => AnimatedSwitcher(
+              duration: AppMotion.of(context, AppMotion.slow),
+              switchInCurve: AppMotion.curve,
+              switchOutCurve: AppMotion.curve,
+              transitionBuilder: (child, animation) =>
+                  FadeTransition(opacity: animation, child: child),
+              child: KeyedSubtree(
+                key: ValueKey(_screenKey(state)),
+                child: switch (state) {
+                  SessionLoading() => const Scaffold(
+                    body: Center(child: CircularProgressIndicator()),
+                  ),
+                  SessionSignedOut() => const HomeScreen(),
+                  SessionActive(:final user) => switch (user.role) {
+                    AppRole.climber => ClimberScreen(user: user),
+                    AppRole.rescuer => RescuerScreen(user: user),
+                  },
+                },
               ),
-              SessionSignedOut() => const HomeScreen(),
-              SessionActive(:final user) => switch (user.role) {
-                AppRole.climber => ClimberScreen(user: user),
-                AppRole.rescuer => RescuerScreen(user: user),
-              },
-            },
+            ),
           ),
         ),
       ),
     );
   }
+
+  static String _screenKey(SessionState state) => switch (state) {
+    SessionLoading() => 'loading',
+    SessionSignedOut() => 'home',
+    SessionActive(:final user) => user.role.name,
+  };
 }

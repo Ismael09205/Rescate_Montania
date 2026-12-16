@@ -22,17 +22,28 @@ enum TrackingStatus {
 }
 
 class LocationTrackingState {
-  const LocationTrackingState({required this.status, this.lastFix});
+  const LocationTrackingState({
+    required this.status,
+    this.lastFix,
+    this.lastSaved,
+  });
 
   final TrackingStatus status;
+
+  /// Última lectura del GPS, todavía sin guardar.
   final GeoPosition? lastFix;
+
+  /// Última posición guardada para el rescatista (cada 15 segundos).
+  final GeoPosition? lastSaved;
 
   LocationTrackingState copyWith({
     TrackingStatus? status,
     GeoPosition? lastFix,
+    GeoPosition? lastSaved,
   }) => LocationTrackingState(
     status: status ?? this.status,
     lastFix: lastFix ?? this.lastFix,
+    lastSaved: lastSaved ?? this.lastSaved,
   );
 }
 
@@ -40,9 +51,12 @@ sealed class LocationTrackingEvent {
   const LocationTrackingEvent();
 }
 
-/// Al abrir la pantalla, al pulsar "Conceder permiso" o al volver de los ajustes.
+/// Al abrir la pantalla o al pulsar "Conceder permiso" (pide el permiso), y al
+/// volver a la app (solo comprueba, con [askPermission] en false).
 final class TrackingStarted extends LocationTrackingEvent {
-  const TrackingStarted();
+  const TrackingStarted({this.askPermission = true});
+
+  final bool askPermission;
 }
 
 final class TrackingSettingsRequested extends LocationTrackingEvent {
@@ -110,29 +124,39 @@ class LocationTrackingBloc
   StreamSubscription<void>? _ticks;
   GeoPosition? _lastSaved;
 
+  /// Hay una comprobación en curso. El cuadro del permiso pausa la app y, al
+  /// cerrarlo, la app vuelve: esa vuelta no debe pedir el permiso otra vez.
+  bool _starting = false;
+
   Future<void> _onStarted(
     TrackingStarted event,
     Emitter<LocationTrackingState> emit,
   ) async {
-    if (state.status == TrackingStatus.tracking) return;
-    emit(state.copyWith(status: TrackingStatus.checking));
+    if (_starting || state.status == TrackingStatus.tracking) return;
+    _starting = true;
+    // Una comprobación silenciosa no cambia el mensaje mientras dura: así no
+    // parpadea al volver a la app.
+    if (event.askPermission) {
+      emit(state.copyWith(status: TrackingStatus.checking));
+    }
     _service ??= _watchService().listen(
       (enabled) => add(_ServiceChanged(enabled)),
       onError: (_) {},
     );
-    final LocationAccess access;
     try {
-      access = await _requestAccess();
+      final access = await _requestAccess(ask: event.askPermission);
+      if (access != LocationAccess.granted) {
+        final status = _statusFor(access);
+        if (status != state.status) emit(state.copyWith(status: status));
+        return;
+      }
+      _startGps();
+      emit(state.copyWith(status: TrackingStatus.tracking));
     } catch (_) {
       emit(state.copyWith(status: TrackingStatus.error));
-      return;
+    } finally {
+      _starting = false;
     }
-    if (access != LocationAccess.granted) {
-      emit(state.copyWith(status: _statusFor(access)));
-      return;
-    }
-    _startGps();
-    emit(state.copyWith(status: TrackingStatus.tracking));
   }
 
   void _startGps() {
@@ -185,7 +209,7 @@ class LocationTrackingBloc
       _stopGps();
       emit(state.copyWith(status: TrackingStatus.serviceDisabled));
     } else if (state.status == TrackingStatus.serviceDisabled) {
-      add(const TrackingStarted());
+      add(const TrackingStarted(askPermission: false));
     }
   }
 
@@ -201,6 +225,7 @@ class LocationTrackingBloc
     try {
       if (hasNewFix) {
         _lastSaved = fix;
+        emit(state.copyWith(lastSaved: fix));
         await _savePosition(fix);
       } else {
         await _retryPending();

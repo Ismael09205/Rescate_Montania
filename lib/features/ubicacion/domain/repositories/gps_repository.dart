@@ -3,8 +3,9 @@ import '../entities/location_access.dart';
 
 /// GPS del teléfono.
 abstract interface class GpsRepository {
-  /// Comprueba el GPS y pide el permiso si hace falta.
-  Future<LocationAccess> requestAccess();
+  /// Comprueba el GPS y el permiso. Si [ask] es true y falta el permiso,
+  /// muestra el cuadro de Android para pedirlo.
+  Future<LocationAccess> requestAccess({required bool ask});
 
   /// Posiciones del GPS. Falla con [LocationAccessException] si se pierde el acceso.
   Stream<GeoPosition> watchPositions();
